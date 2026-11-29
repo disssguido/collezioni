@@ -602,12 +602,15 @@ function openFairForm(id = null) {
 // --- sync setup
 function openSyncForm() {
   const c = sync.config() || {};
+  // On GitHub Pages the address already names the owner (nome.github.io).
+  const host = /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname);
+  const owner = c.owner || (host ? host[1] : '');
   openSheet(`<h3>Sincronizzazione</h3>
     <p class="mono s mute">Serve un repository privato su GitHub e un token di accesso. Il token resta solo su questo dispositivo.</p>
     <form data-form="sync">
-      ${field('owner', 'Nome utente GitHub', c.owner, 'text', 'required autocapitalize="off" autocomplete="off"')}
+      ${field('owner', 'Nome utente GitHub', owner, 'text', 'required autocapitalize="off" autocomplete="off"')}
       ${field('repo', 'Repository dei dati', c.repo || 'collezioni-dati', 'text', 'required autocapitalize="off" autocomplete="off"')}
-      ${field('token', 'Token di accesso', c.token, 'password', 'required autocomplete="off"')}
+      ${field('token', 'Token di accesso (inizia con github_pat_)', c.token, 'password', 'required autocomplete="off"')}
       <div class="acts"><button class="act solid" type="submit">[↻] Collega e sincronizza</button></div>
     </form>`, { title: 'Dati' });
 }
