@@ -1,7 +1,7 @@
 // Local store: the whole dataset lives in memory and is saved to IndexedDB
 // (falling back to localStorage). Every record carries `_u` (last change)
 // so two devices can be merged record by record during sync.
-export const COLLECTIONS = ['holdings', 'lots', 'checklist', 'wishes', 'transactions', 'valuations', 'sources', 'budgets', 'goals', 'fairs'];
+export const COLLECTIONS = ['categories', 'holdings', 'lots', 'checklist', 'wishes', 'transactions', 'valuations', 'sources', 'budgets', 'goals', 'fairs'];
 
 const DB_NAME = 'collezioni';
 const KEY = 'dataset';

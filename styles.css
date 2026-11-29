@@ -155,3 +155,39 @@ body.green .nav a[aria-current="page"]{color:var(--green-ink)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + var(--safe-b) + 18px);background:var(--ink);color:var(--paper);padding:10px 14px;z-index:20}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+/* ---------- v2: dashboard, categories */
+.bar-r{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.sec{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:34px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--rule)}
+.sec .h3{font-size:24px;letter-spacing:-.03em}
+.body{font-size:15px;line-height:1.5}
+.warn-ink{color:var(--warn)}
+.item .amt.s{font-size:17px}
+.cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+@media(min-width:700px){.cats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.cat{background:none;border:0;padding:0;text-align:left;display:flex;flex-direction:column;gap:6px;min-width:0}
+.cat .row{align-items:baseline}
+.cat .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cat .count{font-weight:700;font-size:26px;letter-spacing:-.04em;line-height:1}
+.fan{position:relative;aspect-ratio:4/3;background:var(--ph);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.fan .art{position:absolute;top:14%;width:40%;box-shadow:0 0 0 2px var(--ph)}
+.fan .art:nth-child(1){left:9%;transform:rotate(-7deg)}
+.fan .art:nth-child(2){left:30%;z-index:2}
+.fan .art:nth-child(3){left:51%;transform:rotate(7deg);z-index:1}
+.fan .art:only-child{left:30%;transform:none}
+.fan .ref{display:none}
+.cat.new .fan{background:none;border:1px dashed var(--mute)}
+.mini{display:flex;gap:12px;align-items:center;min-width:0;flex:1}
+.mini .art{width:40px;flex:none}
+.mini .art .ph,.mini .art .ref{display:none}
+.wish-head{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:end;margin-top:12px}
+.wish-head h3{margin-top:0}
+.wish-head .art .ref{display:none}
+.months.lab{height:auto;border:0;margin-top:4px}
+.months.lab span{text-align:center}
+details{margin-top:14px;border-top:1px solid var(--hair);padding-top:10px}
+details summary{cursor:pointer;list-style:none;padding:4px 0}
+details summary::-webkit-details-marker{display:none}
+details[open] summary{color:var(--mute)}
+.chips{margin-top:12px}
+.tile .tag{white-space:normal}
