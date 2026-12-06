@@ -3,7 +3,7 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import * as scry from './scry.js';
 import * as plan from './plan.js';
-import { esc, eur, parseEuro, isNum, today, thisMonth, monthLabel, monthShort, dateLabel, inMonths, monthsBetween, uid, norm, safeUrl, download, toast } from './util.js';
+import { esc, eur, parseEuro, isNum, today, thisMonth, addMonths, monthLabel, monthShort, dateLabel, inMonths, monthsBetween, uid, norm, safeUrl, download, toast } from './util.js';
 
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
@@ -14,6 +14,12 @@ const monthly = () => (isNum(S().settings.monthly) ? Number(S().settings.monthly
 const TABS = [
   ['piano', 'Piano'], ['obiettivi', 'Obiettivi'], ['catalogo', 'Catalogo'], ['portafoglio', 'Portafoglio'],
 ];
+const NAV_ICON = {
+  piano: '<path d="M4 18V11l8-6 8 6v7"/><path d="M9 18v-5h6v5"/>',
+  obiettivi: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',
+  catalogo: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  portafoglio: '<rect x="6" y="3.5" width="12" height="17" rx="2.5"/><path d="M9.5 8h5"/>',
+};
 const ui = { goalFilter: 'tutti', catTab: 'rl', q: '', results: null, searching: false };
 
 // ---------- shared bits ----------
@@ -68,6 +74,51 @@ function firstSteps() {
   return `<section class="card"><h2>Primi passi</h2><ul class="list">${steps.map(([done, label, btn]) => `<li class="li"><span class="check${done ? ' on' : ''}" aria-hidden="true">${done ? '✓' : ''}</span><p class="grow${done ? ' muted' : ''}">${label}</p>${done ? '' : btn}</li>`).join('')}</ul></section>`;
 }
 
+// Months in a row with the monthly deposit, counting back from this month (or last month, if this one is still open).
+function streak(st = S()) {
+  const months = new Set(st.deposits.filter((d) => d.kind === 'mensile').map((d) => d.month));
+  let m = thisMonth();
+  if (!months.has(m)) m = addMonths(m, -1);
+  let n = 0;
+  while (months.has(m)) { n++; m = addMonths(m, -1); }
+  return n;
+}
+const ICON = {
+  check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+};
+
+// The phases as a path: done (no cards left), the current one, then the ones still to come.
+function journey(st, r, bal) {
+  const all = plan.phases(st);
+  const bought = st.goals.filter((g) => g.status === 'acquistata');
+  const list = all.filter((p) => p.goals.length || bought.some((g) => (Number(g.phase) || 0) === p.n));
+  if (!list.length) return '';
+  const curIdx = list.findIndex((p) => p.goals.length);
+  const now = thisMonth();
+  return `<section class="journey-wrap">
+    <div class="spread"><h2 class="h2b">Il tuo percorso</h2><a class="link" href="#progressi">Progressi</a></div>
+    <ol class="journey">${list.map((p, i) => {
+      const state = curIdx < 0 || i < curIdx ? 'done' : i === curIdx ? 'cur' : 'fut';
+      const got = bought.filter((g) => (Number(g.phase) || 0) === p.n);
+      const tot = sumPrices(p.goals);
+      const last = p.goals.filter((g) => g.id in r.eta).pop();
+      const ym = last ? r.eta[last.id] : null;
+      const kicker = state === 'done' ? 'Completata' : state === 'cur' ? 'In corso' : ym ? `Da ${monthLabel(ym).toLowerCase()}` : 'Da fare';
+      const pct = state === 'cur' && tot > 0 ? Math.min(100, Math.round((Math.max(0, bal) / tot) * 100)) : 0;
+      const next = state === 'cur' ? p.goals[0] : null;
+      return `<li class="step ${state}">
+        <span class="node" aria-hidden="true">${state === 'done' ? ICON.check : i + 1}</span>
+        <a class="step-card" href="#obiettivi">
+          <span class="kicker">Fase ${i + 1} · ${esc(kicker)}</span>
+          <span class="step-name">${esc(p.name)}</span>
+          <span class="step-sub">${state === 'done' ? `${got.length} ${got.length === 1 ? 'carta comprata' : 'carte comprate'}` : `${p.goals.length} ${p.goals.length === 1 ? 'carta' : 'carte'} · ${eur(tot)}`}${state !== 'done' && ym ? ` · fine ${monthShort(ym)}` : ''}</span>
+          ${state === 'cur' ? `<span class="bar on-white" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></span>
+          ${next ? `<span class="step-next">Prossima: ${esc(next.name)}${r.eta[next.id] ? `, ${monthLabel(r.eta[next.id]).toLowerCase()}` : ''}</span>` : ''}` : ''}
+        </a></li>`;
+    }).join('')}</ol>
+  </section>`;
+}
+
 function viewPiano() {
   const st = S();
   const t = plan.totals(st);
@@ -75,18 +126,44 @@ function viewPiano() {
   const now = thisMonth();
   const done = st.deposits.some((d) => d.kind === 'mensile' && d.month === now);
   const next = plan.open(st.goals, st.settings.phases || [])[0];
-  const phases = plan.phases(st).filter((p) => p.goals.length);
   const M = monthly();
   const alt = [M, M + 100, M + 250].map((v) => ({ v, r: plan.simulate(st, now, v) }));
   const recent = [...st.deposits].sort((a, b) => (b.date || b.month).localeCompare(a.date || a.month)).slice(0, 4);
   const cv = cardsValue();
   const liquid = Math.max(0, t.bal);
   const css = getComputedStyle(document.documentElement);
-  const cLiquid = css.getPropertyValue('--accent').trim() || '#166A4A';
-  const cCards = css.getPropertyValue('--rl').trim() || '#7A4E12';
+  const cLiquid = css.getPropertyValue('--orange').trim() || '#F47D31';
+  const cCards = css.getPropertyValue('--blue').trim() || '#2F6BEF';
+  const s = streak(st);
+  const monthName = monthLabel(now).split(' ')[0];
 
-  return `${header('Il tuo piano', '<a class="link" href="#regole">Regole</a>')}
+  return `<section class="hs-hero">
+    <span class="sun" aria-hidden="true"></span>
+    <div class="hs-top"><span class="hello">Il tuo piano</span><a class="hs-link" href="#regole">Regole</a></div>
+    <p class="hs-label">Messi da parte</p>
+    <p class="hs-big">${eur(t.bal)}</p>
+    ${s ? `<span class="chip">${s === 1 ? '1 mese di fila' : `${s} mesi di fila`}</span>` : ''}
+  </section>
+  <section class="hs-sheet">
+    ${M ? `<button class="pill" data-act="deposit">${done ? 'Versa ancora' : `Versa ${eur(M)} di ${monthName.toLowerCase()}`}</button>` : '<button class="pill" data-act="set-monthly">Decidi quanto versi al mese</button>'}
+    <p class="hint">${M ? (done ? `${monthName} versato.` : `${monthName} non ancora versato.`) : 'Poi qui versi ogni mese.'} <button class="link-btn inline" data-act="extra">Aggiungi extra</button> · <button class="link-btn inline" data-act="out">Uscita</button></p>
+  </section>
   ${firstSteps()}
+  ${journey(st, r, t.bal)}
+
+  ${next ? nextCard(next, t.bal, r) : ''}
+
+  ${t.count ? `<section class="card">
+    <div class="spread"><h2>Piano completo</h2><strong>${t.pct}%</strong></div>
+    <div class="bar" role="progressbar" aria-valuenow="${t.pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${t.pct}%"></span></div>
+    <div class="spread small"><span>${eur(Math.max(0, t.bal))} di ${eur(t.total)}</span><span>mancano ${eur(t.missing)}</span></div>
+    <div class="spread pt">
+      <div><p class="label">Fine prevista</p><p class="mid">${r.end ? monthLabel(r.end) : '—'}</p></div>
+      <div class="right"><p class="label">${t.count === 1 ? '1 carta da prendere' : `${t.count} carte da prendere`}</p><p class="mid">${r.end ? inMonths(r.months) : 'Imposta il versamento'}</p></div>
+    </div>
+    ${r.unknown ? `<p class="note warn">${r.unknown === 1 ? '1 carta non ha un prezzo e non è contata' : `${r.unknown} carte non hanno un prezzo e non sono contate`} nella previsione.</p>` : ''}
+  </section>` : ''}
+
   <section class="card">
     <h2>Il tuo patrimonio</h2>
     <div class="pie">
@@ -102,44 +179,10 @@ function viewPiano() {
     </div>
   </section>
 
-  <section class="card hero">
-    <p class="label">Messi da parte</p>
-    <p class="big">${eur(t.bal)}</p>
-    <p class="muted">${M ? `Versi ${eur(M)} al mese. ${done ? 'Questo mese hai già versato.' : 'Questo mese non hai ancora versato.'}` : 'Non hai ancora deciso quanto versare al mese.'} <button class="link-btn inline" data-act="set-monthly">Cambia</button></p>
-    <div class="row gap">
-      <button class="btn primary" data-act="deposit">${done ? 'Versa ancora' : 'Versa il mese'}</button>
-      <button class="btn" data-act="extra">Aggiungi extra</button>
-    </div>
-    <button class="link-btn" data-act="out">Registra un’uscita (soldi tolti dal fondo)</button>
-  </section>
-
-  ${t.count ? `<section class="card">
-    <div class="spread"><h2>Piano completo</h2><strong>${t.pct}%</strong></div>
-    <div class="bar" role="progressbar" aria-valuenow="${t.pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${t.pct}%"></span></div>
-    <div class="spread small"><span>${eur(Math.max(0, t.bal))} di ${eur(t.total)}</span><span>mancano ${eur(t.missing)}</span></div>
-    <div class="divider"></div>
-    <div class="spread">
-      <div><p class="label">Fine prevista</p><p class="mid">${r.end ? monthLabel(r.end) : '—'}</p></div>
-      <div class="right"><p class="label">${t.count === 1 ? '1 carta da prendere' : `${t.count} carte da prendere`}</p><p class="mid">${r.end ? inMonths(r.months) : 'Imposta il versamento'}</p></div>
-    </div>
-    ${r.unknown ? `<p class="note warn">${r.unknown === 1 ? '1 carta non ha un prezzo e non è contata' : `${r.unknown} carte non hanno un prezzo e non sono contate`} nella previsione.</p>` : ''}
-  </section>` : ''}
-
-  ${next ? nextCard(next, t.bal, r) : ''}
-
-  ${phases.length ? `<section class="card">
-    <h2>Quando arrivi a ogni fase</h2>
-    <ul class="list">${phases.map((p) => {
-      const last = p.goals.filter((g) => g.id in r.eta).pop();
-      const ym = last ? r.eta[last.id] : null;
-      return `<li class="li"><div class="grow"><p class="strong">${esc(p.name)}</p><p class="muted small">${p.goals.length} ${p.goals.length === 1 ? 'carta' : 'carte'} · ${eur(sumPrices(p.goals))}</p></div><div class="right"><p class="strong">${ym ? monthLabel(ym) : '—'}</p><p class="muted small">${ym ? inMonths(monthsBetween(now, ym)) : ''}</p></div></li>`;
-    }).join('')}</ul>
-  </section>` : ''}
-
   ${M > 0 && r.end && t.count ? `<section class="card">
     <h2>Se versi di più</h2>
     <table class="tbl"><thead><tr><th>Al mese</th><th>Finisci</th><th class="right">Differenza</th></tr></thead><tbody>
-    ${alt.map(({ v, r: x }, i) => `<tr${i === 0 ? ' class="cur"' : ''}><td>${eur(v)}${i === 0 ? ' <span class="muted small">ora</span>' : ''}</td><td>${x.end ? monthLabel(x.end) : '—'}</td><td class="right">${i === 0 ? '—' : x.end ? (monthsBetween(x.end, r.end) > 0 ? `${monthsBetween(x.end, r.end)} mesi prima` : 'Uguale') : '—'}</td></tr>`).join('')}
+    ${alt.map(({ v, r: x }, i) => `<tr${i === 0 ? ' class="cur"' : ''}><td>${eur(v)}${i === 0 ? ' <span class="muted small">ora</span>' : ''}</td><td>${x.end ? monthLabel(x.end) : '—'}</td><td class="right">${i === 0 ? '—' : x.end ? (monthsBetween(x.end, r.end) > 0 ? `${monthsBetween(x.end, r.end)} ${monthsBetween(x.end, r.end) === 1 ? 'mese' : 'mesi'} prima` : 'Uguale') : '—'}</td></tr>`).join('')}
     </tbody></table>
     <p class="muted small">Gli extra che aggiungi accorciano il piano allo stesso modo.</p>
   </section>` : ''}
@@ -149,6 +192,70 @@ function viewPiano() {
     ${recent.length ? `<ul class="list">${recent.map(depositRow).join('')}</ul>` : '<p class="muted">Nessun movimento ancora.</p>'}
   </section>`;
 }
+
+// ---------- Progressi ----------
+function viewProgressi() {
+  const st = S();
+  const ins = st.deposits.filter((d) => d.kind !== 'uscita');
+  const total = ins.reduce((a, d) => a + Number(d.amount || 0), 0);
+  const nMonthly = st.deposits.filter((d) => d.kind === 'mensile').length;
+  const t = plan.totals(st);
+  const spent = st.goals.filter((g) => g.status === 'acquistata').reduce((a, g) => a + (Number(g.boughtPrice) || 0), 0);
+  const whole = t.total + spent;
+  const pSpent = whole > 0 ? Math.min(100, (spent / whole) * 100) : 0;
+  const pSaved = whole > 0 ? Math.min(100 - pSpent, (Math.max(0, t.bal) / whole) * 100) : 0;
+  const y = thisMonth().slice(0, 4);
+  const months = new Set(st.deposits.filter((d) => d.kind === 'mensile').map((d) => d.month));
+  const MON = ['G', 'F', 'M', 'A', 'M', 'G', 'L', 'A', 'S', 'O', 'N', 'D'];
+  const cur = Number(thisMonth().slice(5, 7));
+  const inYear = MON.filter((_, i) => months.has(`${y}-${String(i + 1).padStart(2, '0')}`)).length;
+  const s = streak(st);
+  const goal = s < 3 ? 3 : s < 6 ? 6 : s < 12 ? 12 : s < 24 ? 24 : (Math.floor(s / 12) + 1) * 12;
+  const best = (() => { const ms = [...months].sort(); let b = 0; let c = 0; let prev = null; for (const m of ms) { c = prev && addMonths(prev, 1) === m ? c + 1 : 1; b = Math.max(b, c); prev = m; } return b; })();
+  return `${back('#piano', 'Piano')}${header('Progressi')}
+  <section class="card">
+    <p class="label">Totale versato</p>
+    <p class="hs-big ink">${eur(total)}</p>
+    <p class="muted small">${nMonthly} ${nMonthly === 1 ? 'versamento mensile' : 'versamenti mensili'}${whole > 0 ? ` · ${Math.round(pSpent + pSaved)}% del piano` : ''}</p>
+    ${whole > 0 ? `<div class="bar two on-white"><span style="width:${pSpent}%"></span><span class="soft" style="width:${pSaved}%"></span></div>
+    <ul class="legend">
+      <li><span class="sq"></span><span class="grow">Speso in carte</span><strong>${eur(spent)}</strong></li>
+      <li><span class="sq soft"></span><span class="grow">Messi da parte</span><strong>${eur(Math.max(0, t.bal))}</strong></li>
+      <li><span class="sq empty"></span><span class="grow">Mancano</span><strong>${eur(t.missing)}</strong></li>
+    </ul>` : ''}
+  </section>
+  <section class="card">
+    <div class="spread"><h2>Il tuo ${y}</h2><span class="muted small">${inYear} ${inYear === 1 ? 'mese' : 'mesi'} su 12</span></div>
+    <div class="months" role="img" aria-label="Mesi versati nel ${y}: ${inYear} su 12">${MON.map((l, i) => {
+      const on = months.has(`${y}-${String(i + 1).padStart(2, '0')}`);
+      return `<span class="mcol"><span class="mbar${on ? ' on' : ''}"></span><span class="mlab${i + 1 === cur ? ' now' : ''}">${l}</span></span>`;
+    }).join('')}</div>
+    <p class="muted small">Ogni barra arancione è un mese in cui hai fatto il versamento.</p>
+  </section>
+  <section class="card">
+    <div class="streak"><span class="streak-n">${s}</span><div><p class="strong">${s === 1 ? 'mese di fila' : 'mesi di fila'}</p><p class="muted small">${s && s >= best ? 'È il tuo record' : `Il tuo record: ${best}`}</p></div></div>
+    <div class="spread small"><span class="muted">Prossimo traguardo: ${goal} mesi</span><strong>${s}/${goal}</strong></div>
+    <div class="bar on-white"><span style="width:${Math.round((s / goal) * 100)}%"></span></div>
+  </section>`;
+}
+
+// Full screen after the monthly deposit: a sun rising from the bottom, one action.
+function celebrate(amount) {
+  const st = S();
+  const s = streak(st);
+  const bal = plan.balance(st);
+  const next = plan.open(st.goals, st.settings.phases || [])[0];
+  const p = next ? plan.priceOf(next) : null;
+  const can = next && p !== null && bal >= p;
+  const el = document.createElement('div');
+  el.className = 'done-screen';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Versamento fatto');
+  el.innerHTML = `<div class="done-text"><p class="muted">Versamento fatto</p><p class="done-big">+${eur(amount)}</p>${s ? `<p class="done-streak">${s === 1 ? '1 mese di fila' : `${s} mesi di fila`}</p>` : ''}<p class="muted">Ora hai ${eur(bal)} da parte.</p></div>
+  <div class="done-sun"><div class="done-actions">${can ? `<p class="strong">${esc(next.name)} è alla portata</p><a class="pill white" href="#carta-${esc(next.id)}" data-act="done-close">Vai alla carta</a>` : next ? `<p class="strong">Prossima: ${esc(next.name)}</p>` : ''}<button class="link-btn white" data-act="done-close">Chiudi</button></div></div>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+}
+
 const sumPrices = (goals) => goals.reduce((a, g) => a + (plan.priceOf(g) || 0), 0);
 
 function nextCard(g, bal, r) {
@@ -433,6 +540,7 @@ function depositSheet(kind, d = null) {
     if (!n || n <= 0) { toast('Scrivi un importo valido.'); return false; }
     const k = v.kind || kind;
     store.put('deposits', { ...(d || { id: uid('DEP') }), kind: k, amount: n, date: v.date, month: v.date.slice(0, 7), note: v.note.trim() || null });
+    if (!d && k === 'mensile') { setTimeout(() => celebrate(n), 50); return; }
     toast(d ? 'Movimento salvato.' : k === 'uscita' ? `Uscita di ${eur(n)} registrata.` : `${eur(n)} messi da parte.`);
   });
 }
@@ -630,6 +738,7 @@ document.addEventListener('click', (e) => {
     case 'edit-deposit': { const d = store.byId('deposits', id); if (d) depositSheet(d.kind, d); break; }
     case 'set-monthly': monthlySheet(); break;
     case 'close-go': closeSheet(); break;
+    case 'done-close': { const ds = document.querySelector('.done-screen'); if (ds) ds.remove(); break; }
     case 'new-goal': newGoalSheet(); break;
     case 'new-owned': ownedSheet({ name: '', qty: 1, rl: false }); break;
     case 'move-to': if (g) moveToSheet(g); break;
@@ -733,19 +842,19 @@ const route = () => (location.hash || '#piano').slice(1);
 function tabOf(r) {
   if (r.startsWith('carta-')) { const g = store.byId('goals', r.slice(6)); return g && g.status === 'acquistata' ? 'portafoglio' : 'obiettivi'; }
   if (r.startsWith('set-')) return 'catalogo';
-  if (r === 'regole' || r === 'versamenti') return 'piano';
+  if (r === 'regole' || r === 'versamenti' || r === 'progressi') return 'piano';
   return TABS.some(([k]) => k === r) ? r : 'piano';
 }
 function viewFor(r) {
   if (r.startsWith('carta-')) return viewCarta(r.slice(6));
   if (r.startsWith('set-')) return viewSet(r.slice(4));
-  return ({ piano: viewPiano, obiettivi: viewObiettivi, catalogo: viewCatalogo, portafoglio: viewPortafoglio, regole: viewRegole, versamenti: viewVersamenti }[r] || viewPiano)();
+  return ({ piano: viewPiano, obiettivi: viewObiettivi, catalogo: viewCatalogo, portafoglio: viewPortafoglio, regole: viewRegole, versamenti: viewVersamenti, progressi: viewProgressi }[r] || viewPiano)();
 }
 let lastRoute = null;
 function render() {
   const r = route();
   const tab = tabOf(r);
-  $nav.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" class="${k === tab ? 'on' : ''}"${k === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('');
+  $nav.innerHTML = TABS.map(([k, l]) => `<a href="#${k}" class="${k === tab ? 'on' : ''}"${k === tab ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="${k === tab ? 2.2 : 1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[k]}</svg><span>${l}</span></a>`).join('');
   const focusQ = document.activeElement && document.activeElement.id === 'q';
   const pos = focusQ ? document.activeElement.selectionStart : null;
   $app.innerHTML = viewFor(r);
